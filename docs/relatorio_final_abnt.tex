@@ -1,0 +1,257 @@
+\documentclass[
+    12pt,
+    oneside,
+    a4paper,
+    chapter=TITLE,
+    section=TITLE,
+    brazil
+]{abntex2}
+
+\usepackage{fontspec}
+\usepackage{babel}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{indentfirst}
+\usepackage{url}
+
+\definecolor{ufopblue}{HTML}{1E3A8A}
+\definecolor{codebg}{HTML}{F8FAFC}
+\definecolor{codeborder}{HTML}{CBD5E1}
+
+\lstdefinelanguage{SQLPostGIS}{
+    morekeywords={WITH, AS, SELECT, DISTINCT, ON, FROM, JOIN, LEFT, WHERE, GROUP, BY,
+                  ORDER, ASC, DESC, LIMIT, INSERT, INTO, VALUES, RETURNING, DELETE,
+                   COALESCE, ROUND, SUM, COUNT, NULLIF, EXISTS, AND, OR, IN, NUMERIC, FLOAT},
+    sensitive=false,
+    morecomment=[l]{--},
+    morestring=[b]'
+}
+
+\lstset{
+    language=SQLPostGIS,
+    basicstyle=\ttfamily\footnotesize,
+    backgroundcolor=\color{codebg},
+    frame=single,
+    rulecolor=\color{codeborder},
+    breaklines=true,
+    breakatwhitespace=true,
+    tabsize=2,
+    showstringspaces=false,
+    keywordstyle=\bfseries\color{ufopblue},
+    commentstyle=\itshape\color{gray},
+    stringstyle=\color{teal}
+}
+
+\titulo{Projeto Prático: Sistema de Banco de Dados Geográfico para Análise de Acessibilidade e Infraestrutura Urbana no Médio Piracicaba (MG)}
+\autor{
+    Bernardo Martins da Costa Silva (Matrícula: 24.1.8110)\\
+    Túlio de Paula Santos Dias (Matrícula: 25.2.8031)
+}
+\local{João Monlevade -- MG}
+\data{2026}
+\instituicao{
+    Universidade Federal de Ouro Preto -- UFOP\\
+    Instituto de Ciências Exatas e Aplicadas -- ICEA\\
+    Departamento de Computação e Sistemas -- DECSI
+}
+\tipotrabalho{Projeto Prático (Trabalho Final)}
+\preambulo{Trabalho Final apresentado à disciplina \textbf{CSI803 -- Banco de Dados Geográficos}, do curso de Sistemas de Informação do Instituto de Ciências Exatas e Aplicadas da Universidade Federal de Ouro Preto, sob orientação do Prof. Bruno R. Monteiro.}
+
+\hypersetup{
+    pdftitle={Projeto Prático CSI803 - SBDG Médio Piracicaba},
+    pdfauthor={Bernardo Martins da Costa Silva; Túlio de Paula Santos Dias},
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=ufopblue
+}
+
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0.2cm}
+
+\begin{document}
+
+\imprimircapa
+\imprimirfolhaderosto*
+
+\begin{resumo}
+Este trabalho apresenta o desenvolvimento do \textbf{SBDG Médio Piracicaba}, um Sistema de Banco de Dados Geográfico (SBDG) construído como Projeto Prático da disciplina CSI803 -- Banco de Dados Geográficos da Universidade Federal de Ouro Preto (UFOP). O problema abordado consiste no diagnóstico de cobertura territorial e acessibilidade espacial a equipamentos públicos (saúde, educação, segurança, transporte e serviços comunitários) nos 15 municípios das Regiões Geográficas Imediatas de João Monlevade e Itabira, em Minas Gerais. A solução adota uma arquitetura Web em três camadas orquestrada via Docker Compose: banco de dados espacial PostgreSQL 16 com PostGIS 3.4 (SRID EPSG:4674 e índices GiST), API REST em Python/FastAPI e interface cartográfica interativa em Leaflet.js com mapas base CARTO e OpenStreetMap. O sistema oferece visualização multicamas e coroplética, filtragem espacial dinâmica, cálculo de corredor rodoviário (\texttt{ST\_DWithin} e \texttt{ST\_Buffer}), consulta de vizinhos mais próximos a partir de qualquer ponto clicado no mapa (\texttt{ST\_Within} e \texttt{ST\_Distance}) e cadastro de novos equipamentos com validação topológica automática no SGBD.
+
+\vspace{0.4cm}
+\noindent\textbf{Palavras-chave:} Sistema de Banco de Dados Geográfico; PostGIS; Web GIS; Leaflet; Acessibilidade Espacial.
+\end{resumo}
+
+\pdfbookmark[0]{\listfigurename}{lof}
+\listoffigures*
+\cleardoublepage
+
+\pdfbookmark[0]{\listtablename}{lot}
+\listoftables*
+\cleardoublepage
+
+\pdfbookmark[0]{\contentsname}{toc}
+\tableofcontents*
+\cleardoublepage
+
+\textual
+
+% ============================================================================
+\chapter{Introdução e Definição do Problema}
+% ============================================================================
+
+O planejamento de políticas públicas e de infraestrutura regional exige ferramentas capazes de relacionar a distribuição da população no território com a oferta de serviços essenciais e com a rede viária que conecta os municípios. Nas Regiões Geográficas Imediatas de João Monlevade e Itabira (MG) -- compostas por 15 municípios que somam cerca de 6.099,38~km\textsuperscript{2} --, observa-se acentuada concentração de estabelecimentos de saúde, ensino e serviços públicos nos municípios-polo, enquanto localidades menores dependem diretamente das rodovias federais e estaduais (como a BR-381, BR-262, MG-129 e MG-123) para acesso a serviços especializados.
+
+Nesse contexto, o problema definido para este Projeto Prático consiste em responder, por meio de um \textbf{Sistema de Banco de Dados Geográfico (SBDG)} interativo, às seguintes questões espaciais:
+\begin{enumerate}
+    \item Qual é a cobertura de equipamentos públicos por 10 mil habitantes e a extensão viária estruturante em cada município do recorte?
+    \item Quais equipamentos públicos estão situados dentro de um corredor de proximidade parametrizável (100~m a 3.000~m) ao longo das rodovias arteriais e primárias?
+    \item A partir de qualquer coordenada geográfica selecionada pelo usuário no mapa, a qual município pertence o ponto, qual a distância até a rodovia principal mais próxima e quais são os cinco equipamentos públicos mais próximos?
+    \item Como permitir a inserção de novos equipamentos urbanos garantindo automaticamente, no nível do banco de dados espacial, que o ponto pertença ao território de um dos municípios do recorte?
+\end{enumerate}
+
+Atendendo integralmente às restrições da disciplina CSI803, toda a interação com o usuário ocorre por meio de uma interface gráfica Web com exibição obrigatória de mapas interativos, sem uso de linha de comando ou da interface nativa do SGBD.
+
+% ============================================================================
+\chapter{Arquitetura e Base de Dados Espacial}
+% ============================================================================
+
+O \textbf{SBDG Médio Piracicaba} foi projetado segundo uma arquitetura em três camadas totalmente conteinerizada via Docker Compose, conforme ilustrado na Figura~\ref{fig:arquitetura}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.96\textwidth]{arquitetura.png}
+    \caption{Arquitetura em três camadas do SBDG Médio Piracicaba.}
+    \label{fig:arquitetura}
+\end{figure}
+
+\section{Modelo de Dados no PostGIS}
+
+A camada de persistência utiliza o \textbf{PostgreSQL 16} com a extensão \textbf{PostGIS 3.4}, padronizada no sistema de referência \textbf{EPSG:4674 (SIRGAS 2000)}. O banco armazena \textbf{2.179 feições espaciais} distribuídas em três tabelas geográficas (\texttt{municipio}, \texttt{equipamento\_urbano} e \texttt{trecho\_viario}) e uma tabela de domínio (\texttt{categoria\_equipamento}), todas indexadas com índices espaciais \textbf{GiST} e protegidas por restrições \texttt{CHECK (ST\_IsValid(geom) AND NOT ST\_IsEmpty(geom))}. A Figura~\ref{fig:der} apresenta o Diagrama Entidade-Relacionamento (DER) e a Figura~\ref{fig:mapa} mostra a distribuição espacial das feições no recorte.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{der.png}
+    \caption{Diagrama Entidade-Relacionamento (DER) da base no PostGIS.}
+    \label{fig:der}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{mapa_recorte.png}
+    \caption{Distribuição espacial dos municípios, vias e equipamentos urbanos da base.}
+    \label{fig:mapa}
+\end{figure}
+
+% ============================================================================
+\chapter{Funcionalidades e Consultas Espaciais}
+% ============================================================================
+
+O backend em Python (\textbf{FastAPI}) expõe endpoints REST que delegam todo o processamento geométrico e geodésico ao PostGIS, retornando coleções \texttt{FeatureCollection} no padrão GeoJSON para renderização imediata no frontend \textbf{Leaflet.js} (com suporte aos mapas base \emph{CARTO Positron}, \emph{CARTO Voyager}, \emph{CARTO Dark Matter} e \emph{OpenStreetMap}). A Tabela~\ref{tab:funcionalidades} resume os módulos implementados.
+
+\begin{table}[H]
+\centering
+\caption{Módulos funcionais do SBDG, rotas da API e funções PostGIS utilizadas.}
+\label{tab:funcionalidades}
+\footnotesize
+\begin{tabularx}{\textwidth}{>{\bfseries}p{3.2cm} p{4.1cm} p{3.6cm} X}
+\toprule
+Módulo & Endpoint REST & Funções PostGIS & Descrição \\
+\midrule
+Camadas e Indicadores Municipais & \texttt{GET /api/municipios} & \texttt{ST\_AsGeoJSON}, \texttt{ST\_Intersects}, \texttt{ST\_Intersection}, \texttt{ST\_Length} & Retorna polígonos municipais, taxa de equipamentos por 10 mil hab. e extensão viária em km. \\
+Filtro de Vias e Equipamentos & \texttt{GET /api/vias}\newline \texttt{GET /api/equipamentos} & \texttt{ST\_AsGeoJSON}, \texttt{ST\_Intersects}, \texttt{ST\_X}, \texttt{ST\_Y} & Filtra feições por município, categoria temática, hierarquia viária e nome. \\
+Corredor Rodoviário & \texttt{GET /api/analise/\allowbreak proximidade-rodovias} & \texttt{ST\_DWithin}, \texttt{ST\_Buffer}, \texttt{ST\_Union}, \texttt{ST\_Distance} & Gera o polígono de buffer (100--3.000~m) das rodovias \texttt{TRUNK}/\texttt{PRIMARY} e lista equipamentos contidos. \\
+Acessibilidade por Ponto (KNN) & \texttt{GET /api/analise/\allowbreak ponto} & \texttt{ST\_Within}, \texttt{ST\_MakePoint}, \texttt{ST\_Distance} & Identifica o município clicado, a rodovia mais próxima e os 5 equipamentos mais próximos. \\
+Cadastro Espacial Validado & \texttt{POST /api/equipamentos}\newline \texttt{DELETE /api/equipamentos/\{id\}} & \texttt{ST\_Within}, \texttt{ST\_SetSRID}, \texttt{ST\_MakePoint} & Valida pertinência municipal antes de inserir o ponto e atribui \texttt{cod\_ibge} automaticamente. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Destaques das Consultas Espaciais no Backend}
+
+No carregamento dos municípios (\texttt{GET /api/municipios}), o sistema combina agregação relacional com interseção geométrica para calcular a extensão exata da malha viária dentro de cada limite municipal em quilômetros (convertendo para \texttt{geography}):
+
+\begin{lstlisting}[caption={Cálculo de indicadores municipais e serialização GeoJSON no PostGIS.}]
+WITH viario_mun AS (
+    SELECT m.cod_ibge,
+           ROUND(COALESCE(
+               SUM(ST_Length(ST_Intersection(t.geom, m.geom)::geography) / 1000.0), 0
+           )::NUMERIC, 2)::FLOAT AS extensao_viaria_km
+    FROM municipio m
+    LEFT JOIN trecho_viario t ON ST_Intersects(t.geom, m.geom)
+    GROUP BY m.cod_ibge
+)
+SELECT m.cod_ibge, m.nome, m.uf, m.regiao_imediata,
+       m.area_km2::FLOAT AS area_km2, m.populacao_2022,
+       COUNT(e.id_equipamento) AS total_equipamentos,
+       ROUND((COUNT(e.id_equipamento)::NUMERIC / NULLIF(m.populacao_2022, 0)) * 10000, 2)::FLOAT AS equipamentos_por_10mil_hab,
+       v.extensao_viaria_km,
+       ST_AsGeoJSON(m.geom)::json AS geometry
+FROM municipio m
+JOIN viario_mun v ON v.cod_ibge = m.cod_ibge
+LEFT JOIN equipamento_urbano e ON e.cod_ibge = m.cod_ibge
+GROUP BY m.cod_ibge, m.nome, m.uf, m.regiao_imediata, m.area_km2,
+         m.populacao_2022, v.extensao_viaria_km, m.geom
+ORDER BY m.nome;
+\end{lstlisting}
+
+Já no módulo de análise de corredor rodoviário, o PostGIS constrói dinamicamente o polígono de influência ao redor das rodovias tronco e primárias (\texttt{ST\_Union(\allowbreak ST\_Buffer(\allowbreak geom::geography, dist)::geometry)}) para exibição no mapa e seleciona os equipamentos atendidos via \texttt{ST\_DWithin}.
+
+% ============================================================================
+\chapter{Execução e Reprodutibilidade}
+% ============================================================================
+
+O projeto utiliza Docker Compose para subir simultaneamente o banco de dados PostGIS e o servidor da aplicação Web. A partir do diretório raiz (\texttt{sbdg-medio-piracicaba}), basta executar:
+
+\begin{verbatim}
+docker compose up -d --build
+\end{verbatim}
+
+Na inicialização do container \texttt{sbdg-postgis}, os scripts localizados em \texttt{sql/01\_schema.sql} e \texttt{sql/02\_dados.sql} são executados automaticamente. Em seguida, o container \texttt{sbdg-webgis} disponibiliza:
+\begin{itemize}
+    \item \textbf{Aplicação Web GIS:} \url{http://localhost:8000}
+    \item \textbf{Documentação interativa da API (Swagger/OpenAPI):} \url{http://localhost:8000/docs}
+\end{itemize}
+
+% ============================================================================
+\chapter{Considerações Finais}
+% ============================================================================
+
+O \textbf{SBDG Médio Piracicaba} cumpre todos os requisitos técnicos e funcionais do Projeto Prático da disciplina CSI803. A integração entre PostgreSQL/PostGIS, FastAPI e Leaflet.js proporcionou uma ferramenta rápida, reprodutível e centrada em mapas interativos, capaz de apoiar análises reais de cobertura de serviços públicos e acessibilidade rodoviária nos 15 municípios da região de João Monlevade e Itabira.
+
+% ============================================================================
+\begin{thebibliography}{9}
+
+\bibitem{postgis2025}
+POSTGIS PROJECT STEERING COMMITTEE. \textbf{PostGIS 3.4 Manual}. 2025. Disponível em: \url{https://postgis.net/documentation/}. Acesso em: 15 nov. 2026.
+
+\bibitem{leaflet2025}
+AGAFONKIN, V. \textbf{Leaflet: an open-source JavaScript library for mobile-friendly interactive maps}. 2025. Disponível em: \url{https://leafletjs.com/}. Acesso em: 15 nov. 2026.
+
+\bibitem{fastapi2025}
+RAMÍREZ, S. \textbf{FastAPI Documentation}. 2025. Disponível em: \url{https://fastapi.tiangolo.com/}. Acesso em: 15 nov. 2026.
+
+\bibitem{ibge2022}
+INSTITUTO BRASILEIRO DE GEOGRAFIA E ESTATÍSTICA (IBGE). \textbf{API de Serviços de Dados: Localidades, Malhas Territoriais e Agregados (Censo Demográfico 2022)}. Rio de Janeiro: IBGE, 2026. Disponível em: \url{https://servicodados.ibge.gov.br/api/docs}. Acesso em: 15 nov. 2026.
+
+\end{thebibliography}
+
+% ============================================================================
+\chapter*{Código-Fonte e Repositório}
+% ============================================================================
+
+Todo o código-fonte do \textbf{SBDG Médio Piracicaba} (aplicação FastAPI, interface Web GIS em Leaflet.js, scripts SQL de criação e carga no PostGIS, configuração Docker Compose e documentação) está disponível publicamente no GitHub:
+
+\begin{itemize}
+    \item \textbf{Repositório do Projeto Prático (SBDG):}\\
+    \url{https://github.com/bernardomcma/sbdg-medio-piracicaba}
+    \item \textbf{Repositório da Base de Dados Geográficos e Dicionário de Dados:}\\
+    \url{https://github.com/bernardomcma/infraestrutura-urbana-medio-piracicaba}
+\end{itemize}
+
+\end{document}

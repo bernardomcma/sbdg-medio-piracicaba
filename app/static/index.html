@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SBDG Médio Piracicaba — Infraestrutura Pública e Sistema Viário</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-title">
+      <h1>SBDG Médio Piracicaba (MG)</h1>
+      <span>Infraestrutura Pública e Sistema Viário Regional · PostGIS + Leaflet</span>
+    </div>
+    <div id="status-badges" class="status-badges">
+      <span class="badge">Carregando PostGIS...</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="filtros">Camadas</button>
+        <button class="tab-btn" data-tab="corredor">Corredor</button>
+        <button class="tab-btn" data-tab="ponto">Ponto (KNN)</button>
+        <button class="tab-btn" data-tab="cadastro">Cadastrar</button>
+      </nav>
+
+      <!-- Aba 1: Camadas e Filtros -->
+      <section id="tab-filtros" class="tab-panel active">
+        <h2>Camadas Visíveis</h2>
+        <div class="layer-toggles">
+          <label><input type="checkbox" id="chk-municipios" checked /> Municípios (15)</label>
+          <label><input type="checkbox" id="chk-coropletico" /> Colorir por equipamentos / 10 mil hab.</label>
+          <label><input type="checkbox" id="chk-vias" checked /> Rede Viária</label>
+          <label><input type="checkbox" id="chk-equipamentos" checked /> Equipamentos Urbanos</label>
+        </div>
+
+        <h2>Filtros Espaciais e Temáticos</h2>
+        <div class="form-group">
+          <label for="filtro-municipio">Município</label>
+          <select id="filtro-municipio">
+            <option value="">Todos os 15 municípios</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="filtro-categoria">Categoria de Equipamento</label>
+          <select id="filtro-categoria">
+            <option value="">Todas as categorias</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="filtro-classe-via">Hierarquia Viária</label>
+          <select id="filtro-classe-via">
+            <option value="">Todas as classes</option>
+            <option value="TRUNK">TRUNK (Rodovia Tronco)</option>
+            <option value="PRIMARY">PRIMARY (Rodovia Primária)</option>
+            <option value="SECONDARY">SECONDARY (Secundária)</option>
+            <option value="TERTIARY">TERTIARY (Terciária)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="filtro-busca">Buscar equipamento por nome</label>
+          <input type="text" id="filtro-busca" placeholder="Ex.: Hospital, Escola, UFOP..." />
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-aplicar-filtros" class="btn-primary">Aplicar Filtros</button>
+          <button id="btn-limpar-filtros" class="btn-secondary">Limpar</button>
+        </div>
+
+        <h2>Ranking Municipal (Cobertura)</h2>
+        <div id="ranking-municipios" class="result-list compact"></div>
+      </section>
+
+      <!-- Aba 2: Análise de Corredor Rodoviário (ST_DWithin + ST_Buffer) -->
+      <section id="tab-corredor" class="tab-panel">
+        <h2>Proximidade a Rodovias Principais</h2>
+        <p class="hint">
+          Identifica equipamentos dentro de um corredor ao redor das rodovias
+          <strong>TRUNK</strong> e <strong>PRIMARY</strong> usando
+          <code>ST_DWithin</code> e <code>ST_Buffer</code> sobre <code>geography</code>.
+        </p>
+
+        <div class="form-group">
+          <label for="corredor-dist">Raio do corredor: <strong id="corredor-dist-label">500 m</strong></label>
+          <input type="range" id="corredor-dist" min="100" max="3000" step="100" value="500" />
+        </div>
+
+        <div class="form-group">
+          <label for="corredor-cat">Categoria</label>
+          <select id="corredor-cat">
+            <option value="">Todas as categorias</option>
+          </select>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-analisar-corredor" class="btn-primary">Calcular Corredor</button>
+          <button id="btn-limpar-corredor" class="btn-secondary">Ocultar</button>
+        </div>
+
+        <div id="corredor-resumo" class="info-box hidden"></div>
+        <div id="corredor-lista" class="result-list"></div>
+      </section>
+
+      <!-- Aba 3: Análise de Ponto (KNN + ST_Within) -->
+      <section id="tab-ponto" class="tab-panel">
+        <h2>Análise de Acessibilidade por Ponto</h2>
+        <p class="hint">
+          Clique em qualquer local do mapa para consultar no PostGIS o município continente
+          (<code>ST_Within</code>), a rodovia principal mais próxima e os 5 equipamentos mais próximos (KNN).
+        </p>
+
+        <div class="form-group">
+          <label for="ponto-cat">Filtrar equipamentos por categoria</label>
+          <select id="ponto-cat">
+            <option value="">Todas as categorias</option>
+          </select>
+        </div>
+
+        <button id="btn-ativar-ponto" class="btn-primary full">Ativar Clique no Mapa</button>
+        <div id="ponto-resultado" class="info-box hidden"></div>
+        <div id="ponto-lista" class="result-list"></div>
+      </section>
+
+      <!-- Aba 4: Cadastro de Equipamento -->
+      <section id="tab-cadastro" class="tab-panel">
+        <h2>Cadastrar Equipamento Urbano</h2>
+        <p class="hint">
+          Clique no mapa para preencher Latitude/Longitude. O PostGIS valida automaticamente
+          o município via <code>ST_Within</code>.
+        </p>
+
+        <form id="form-cadastro">
+          <div class="form-group">
+            <label for="cad-nome">Nome *</label>
+            <input type="text" id="cad-nome" required minlength="2" placeholder="Ex.: UBS Bairro Novo" />
+          </div>
+
+          <div class="form-group">
+            <label for="cad-categoria">Categoria *</label>
+            <select id="cad-categoria" required></select>
+          </div>
+
+          <div class="form-group">
+            <label for="cad-tipo">Tipo (etiqueta OSM) *</label>
+            <input type="text" id="cad-tipo" required value="clinic" placeholder="Ex.: clinic, school, pharmacy" />
+          </div>
+
+          <div class="form-group">
+            <label for="cad-bairro">Bairro / Localidade</label>
+            <input type="text" id="cad-bairro" placeholder="Opcional" />
+          </div>
+
+          <div class="form-group">
+            <label for="cad-operador">Órgão / Operador</label>
+            <input type="text" id="cad-operador" placeholder="Opcional" />
+          </div>
+
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="cad-lat">Latitude *</label>
+              <input type="number" id="cad-lat" step="any" required placeholder="-19.81" />
+            </div>
+            <div class="form-group">
+              <label for="cad-lon">Longitude *</label>
+              <input type="number" id="cad-lon" step="any" required placeholder="-43.17" />
+            </div>
+          </div>
+
+          <button type="button" id="btn-pegar-coord" class="btn-secondary full">Selecionar Ponto no Mapa</button>
+          <button type="submit" class="btn-primary full" style="margin-top: 8px;">Salvar no PostGIS</button>
+        </form>
+
+        <div id="cad-feedback" class="info-box hidden"></div>
+      </section>
+    </aside>
+
+    <section class="map-wrapper">
+      <div id="map"></div>
+      <div class="legend">
+        <h4>Equipamentos &amp; Vias</h4>
+        <div><span class="dot" style="background:#dc2626"></span> Saúde</div>
+        <div><span class="dot" style="background:#2563eb"></span> Educação</div>
+        <div><span class="dot" style="background:#111827"></span> Segurança / Justiça</div>
+        <div><span class="dot" style="background:#7c3aed"></span> Transporte</div>
+        <div><span class="dot" style="background:#059669"></span> Serviços Públicos</div>
+        <hr />
+        <div><span class="line" style="background:#b91c1c;height:3px"></span> Rodovia Tronco (TRUNK)</div>
+        <div><span class="line" style="background:#ea580c;height:2.5px"></span> Rodovia Primária</div>
+        <div><span class="line" style="background:#d97706;height:2px"></span> Via Secundária</div>
+        <div><span class="line" style="background:#64748b;height:1.5px"></span> Via Terciária</div>
+      </div>
+    </section>
+  </main>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
